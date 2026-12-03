@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Profile & Settings{% endblock %}
+{% block page_title %}Profile &amp; Settings{% endblock %}
+{% block page_subtitle %}Manage your personal account, security, and app preferences{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Left Column: Profile Summary & Preferences -->
+    <div class="col-lg-5">
+        <div class="saas-card mb-4">
+            <div class="d-flex align-items-center gap-3 mb-3">
+                <div class="user-avatar" style="width: 54px; height: 54px; font-size: 1.15rem;">
+                    {{ user_initials }}
+                </div>
+                <div>
+                    <h2 class="h5 fw-bold mb-0">{{ user.full_name }}</h2>
+                    <div class="text-muted small">{{ user.email }}</div>
+                    <div class="text-muted" style="font-size: 0.76rem;">
+                        Member since {{ user.created_at.strftime('%B %Y') }}
+                    </div>
+                </div>
+            </div>
+            <div class="row g-2 pt-3 border-top" style="border-color: var(--border-color) !important;">
+                <div class="col-6">
+                    <div class="p-2 rounded-3 text-center" style="background: var(--bg-subtle);">
+                        <div class="small text-muted">Transactions</div>
+                        <div class="fw-bold">{{ stats.tx_count }}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-2 rounded-3 text-center" style="background: var(--bg-subtle);">
+                        <div class="small text-muted">Savings Goals</div>
+                        <div class="fw-bold">{{ stats.goal_count }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Currency & Theme Preferences -->
+        <div class="saas-card mb-4">
+            <h2 class="h6 fw-bold mb-3">App Preferences</h2>
+            <form method="POST" action="{{ url_for('settings.update_preferences') }}">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Currency Preference</label>
+                    <select name="currency" class="form-select">
+                        {% for code, sym in currencies.items() %}
+                            <option value="{{ code }}" {% if user.currency == code %}selected{% endif %}>
+                                {{ code }} ({{ sym }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold d-block">Theme Appearance</label>
+                    <div class="d-flex gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="theme_preference" id="themeLight"
+                                   value="light" {% if user.theme_preference == 'light' %}checked{% endif %}>
+                            <label class="form-check-label small fw-medium" for="themeLight">
+                                Light Mode
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="theme_preference" id="themeDark"
+                                   value="dark" {% if user.theme_preference == 'dark' %}checked{% endif %}>
+                            <label class="form-check-label small fw-medium" for="themeDark">
+                                Dark Mode
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-emerald btn-sm">Save Preferences</button>
+            </form>
+        </div>
+
+        <!-- Logout Card -->
+        <div class="saas-card d-flex align-items-center justify-content-between">
+            <div>
+                <h2 class="h6 fw-bold mb-0">Sign Out</h2>
+                <span class="text-muted small">End your current browser session</span>
+            </div>
+            <a href="{{ url_for('auth.logout') }}" class="btn btn-outline-danger btn-sm">
+                <i data-lucide="log-out" style="width: 15px; height: 15px;"></i>
+                Logout
+            </a>
+        </div>
+    </div>
+
+    <!-- Right Column: Profile Edit & Password Change -->
+    <div class="col-lg-7">
+        <div class="saas-card mb-4">
+            <h2 class="h6 fw-bold mb-3">Profile Information</h2>
+            <form method="POST" action="{{ url_for('settings.update_profile') }}">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Full Name</label>
+                    <input type="text" name="full_name" class="form-control" value="{{ user.full_name }}" required minlength="2">
+                </div>
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold">Email Address</label>
+                    <input type="email" name="email" class="form-control" value="{{ user.email }}" required>
+                </div>
+                <button type="submit" class="btn btn-emerald btn-sm">Update Profile</button>
+            </form>
+        </div>
+
+        <div class="saas-card">
+            <h2 class="h6 fw-bold mb-3">Change Password</h2>
+            <form method="POST" action="{{ url_for('settings.change_password') }}">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Current Password</label>
+                    <input type="password" name="current_password" class="form-control" required>
+                </div>
+                <div class="row g-3 mb-4">
+                    <div class="col-sm-6">
+                        <label class="form-label small fw-semibold">New Password</label>
+                        <input type="password" name="new_password" class="form-control" minlength="6" required>
+                    </div>
+                    <div class="col-sm-6">
+                        <label class="form-label small fw-semibold">Confirm New Password</label>
+                        <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-soft btn-sm">Update Password</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

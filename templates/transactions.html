@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+{% block title %}Transactions{% endblock %}
+{% block page_title %}Transactions{% endblock %}
+{% block page_subtitle %}Search, filter, and manage all income and expenses{% endblock %}
+
+{% block topbar_actions %}
+<button type="button" class="btn btn-emerald btn-sm" data-bs-toggle="modal" data-bs-target="#addTransactionModal">
+    <i data-lucide="plus" style="width: 16px; height: 16px;"></i>
+    <span class="btn-text-hide">Add Transaction</span>
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Filter & Search Card -->
+<div class="saas-card mb-4">
+    <form method="GET" action="{{ url_for('transactions.index') }}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-4 col-lg-3">
+            <label class="form-label small fw-semibold mb-1">Search</label>
+            <input type="text" name="search" class="form-control form-control-sm"
+                   value="{{ filters.search }}" placeholder="Title, category, or method...">
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">Type</label>
+            <select name="type" class="form-select form-select-sm">
+                <option value="">All Types</option>
+                <option value="income" {% if filters.type == 'income' %}selected{% endif %}>Income</option>
+                <option value="expense" {% if filters.type == 'expense' %}selected{% endif %}>Expense</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">Category</label>
+            <select name="category_id" class="form-select form-select-sm">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                    <option value="{{ cat.id }}" {% if filters.category_id == (cat.id|string) %}selected{% endif %}>
+                        {{ cat.name }} ({{ cat.type|capitalize }})
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">From Date</label>
+            <input type="date" name="start_date" class="form-control form-control-sm" value="{{ filters.start_date }}">
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">To Date</label>
+            <input type="date" name="end_date" class="form-control form-control-sm" value="{{ filters.end_date }}">
+        </div>
+        <div class="col-12 col-md-4 col-lg-1 d-flex gap-1">
+            <button type="submit" class="btn btn-emerald btn-sm w-100 justify-content-center" title="Apply Filters">Filter</button>
+            <a href="{{ url_for('transactions.index') }}" class="btn btn-soft btn-sm" title="Reset Filters">
+                <i data-lucide="rotate-ccw" style="width: 14px; height: 14px;"></i>
+            </a>
+        </div>
+    </form>
+</div>
+
+<!-- Filtered Totals Summary -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <span class="stat-label">Matching Records</span>
+            <div class="stat-value">{{ totals.count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <span class="stat-label">Filtered Income</span>
+            <div class="stat-value amount-income">{{ totals.income | currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <span class="stat-label">Filtered Expenses</span>
+            <div class="stat-value amount-expense">{{ totals.expense | currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <span class="stat-label">Net Cashflow</span>
+            <div class="stat-value {% if totals.net >= 0 %}amount-income{% else %}amount-expense{% endif %}">
+                {{ totals.net | currency }}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Transactions Table -->
+<div class="saas-card">
+    <div class="card-title-row">
+        <h2>Transaction History</h2>
+        <span class="text-muted small">{{ totals.count }} transaction(s)</span>
+    </div>
+
+    {% if transactions %}
+        <div class="table-responsive">
+            <table class="table table-hover saas-table mb-0">
+                <thead>
+                    <tr>
+                        <th>Title &amp; Notes</th>
+                        <th>Category</th>
+                        <th>Date</th>
+                        <th>Payment Method</th>
+                        <th>Type</th>
+                        <th class="text-end">Amount</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tx in transactions %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ tx.title }}</div>
+                                {% if tx.description %}
+                                    <div class="text-muted small text-truncate" style="max-width: 240px;">{{ tx.description }}</div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="cat-pill">
+                                    <span class="cat-dot" style="background-color: {{ tx.category_color }};"></span>
+                                    {{ tx.category_name }}
+                                </span>
+                            </td>
+                            <td class="text-muted text-nowrap">{{ tx.transaction_date.strftime('%d %b %Y') }}</td>
+                            <td><span class="badge-soft-neutral">{{ tx.payment_method }}</span></td>
+                            <td>
+                                {% if tx.type == 'income' %}
+                                    <span class="badge-soft-success">Income</span>
+                                {% else %}
+                                    <span class="badge-soft-danger">Expense</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-nowrap {% if tx.type == 'income' %}amount-income{% else %}amount-expense{% endif %}">
+                                {% if tx.type == 'income' %}+{% else %}-{% endif %}{{ tx.amount | currency }}
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <button type="button"
+                                        class="btn btn-soft btn-sm btn-edit-tx"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#editTransactionModal"
+                                        data-id="{{ tx.id }}"
+                                        data-title="{{ tx.title }}"
+                                        data-amount="{{ '%.2f'|format(tx.amount) }}"
+                                        data-type="{{ tx.type }}"
+                                        data-category-id="{{ tx.category_id }}"
+                                        data-date="{{ tx.transaction_date.isoformat() }}"
+                                        data-payment="{{ tx.payment_method }}"
+                                        data-description="{{ tx.description or '' }}"
+                                        title="Edit">
+                                    <i data-lucide="pencil" style="width: 14px; height: 14px;"></i>
+                                </button>
+                                <button type="button"
+                                        class="btn btn-soft btn-sm text-danger btn-delete-tx"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#deleteTransactionModal"
+                                        data-id="{{ tx.id }}"
+                                        data-title="{{ tx.title }}"
+                                        title="Delete">
+                                    <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon"><i data-lucide="inbox"></i></div>
+            <h3 class="h6 fw-bold">No transactions found</h3>
+            <p class="small mb-3">Try adjusting your search filters or add a new income or expense record.</p>
+            <button type="button" class="btn btn-emerald btn-sm" data-bs-toggle="modal" data-bs-target="#addTransactionModal">
+                Add Transaction
+            </button>
+        </div>
+    {% endif %}
+</div>
+
+<!-- Add Transaction Modal -->
+<div class="modal fade" id="addTransactionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('transactions.add') }}">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Add Transaction</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Transaction Title</label>
+                            <input type="text" name="title" class="form-control" placeholder="e.g. Internet Bill or Freelance Project" required maxlength="150">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Type</label>
+                            <select name="type" id="addTxType" class="form-select" required>
+                                <option value="expense" selected>Expense</option>
+                                <option value="income">Income</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Amount ({{ currency_symbol }})</label>
+                            <input type="number" name="amount" class="form-control" step="0.01" min="0.01" placeholder="0.00" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Category</label>
+                            <select name="category_id" id="addTxCategory" class="form-select" required>
+                                {% for cat in categories %}
+                                    <option value="{{ cat.id }}" data-type="{{ cat.type }}">{{ cat.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Date</label>
+                            <input type="date" name="transaction_date" class="form-control" value="{{ today }}" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Payment Method</label>
+                            <select name="payment_method" class="form-select" required>
+                                {% for method in payment_methods %}
+                                    <option value="{{ method }}">{{ method }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Description (Optional)</label>
+                            <textarea name="description" class="form-control" rows="2" placeholder="Optional notes..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-emerald">Save Transaction</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Transaction Modal -->
+<div class="modal fade" id="editTransactionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="editTransactionForm" method="POST" action="">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Edit Transaction</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Transaction Title</label>
+                            <input type="text" name="title" id="editTxTitle" class="form-control" required maxlength="150">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Type</label>
+                            <select name="type" id="editTxType" class="form-select" required>
+                                <option value="expense">Expense</option>
+                                <option value="income">Income</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Amount ({{ currency_symbol }})</label>
+                            <input type="number" name="amount" id="editTxAmount" class="form-control" step="0.01" min="0.01" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Category</label>
+                            <select name="category_id" id="editTxCategory" class="form-select" required>
+                                {% for cat in categories %}
+                                    <option value="{{ cat.id }}" data-type="{{ cat.type }}">{{ cat.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Date</label>
+                            <input type="date" name="transaction_date" id="editTxDate" class="form-control" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Payment Method</label>
+                            <select name="payment_method" id="editTxPayment" class="form-select" required>
+                                {% for method in payment_methods %}
+                                    <option value="{{ method }}">{{ method }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Description</label>
+                            <textarea name="description" id="editTxDescription" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-emerald">Update Transaction</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal fade" id="deleteTransactionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <form id="deleteTransactionForm" method="POST" action="">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Delete Transaction</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small mb-0">Are you sure you want to delete <strong id="deleteTxName">this transaction</strong>? This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-soft btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/transactions.js') }}"></script>
+{% endblock %}
