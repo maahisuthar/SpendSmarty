@@ -45,7 +45,7 @@ def index():
 
     if search:
         like_term = f"%{search}%"
-        query += " AND (t.title LIKE %s OR t.description LIKE %s OR t.payment_method LIKE %s OR c.name LIKE %s)"
+        query += " AND (t.title ILIKE %s OR t.description ILIKE %s OR t.payment_method ILIKE %s OR c.name ILIKE %s)"
         params.extend([like_term, like_term, like_term, like_term])
 
     if tx_type in ("income", "expense"):

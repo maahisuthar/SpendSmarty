@@ -49,7 +49,7 @@ def create_app(test_config=None):
             init_db()
         except Exception as exc:
             app.logger.warning(
-                "Could not initialize MySQL database automatically on startup: %s", exc
+                "Could not initialize PostgreSQL database automatically on startup: %s", exc
             )
 
     return app

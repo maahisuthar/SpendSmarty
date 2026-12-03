@@ -149,7 +149,7 @@ def parse_date(raw_date):
 
 
 def get_current_user():
-    """Fetch currently logged-in user row from MySQL, or None."""
+    """Fetch currently logged-in user row from PostgreSQL, or None."""
     user_id = session.get("user_id")
     if not user_id:
         return None

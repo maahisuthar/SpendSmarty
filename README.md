@@ -1,6 +1,6 @@
 # SpendSmart – Personal Expense Tracker
 
-**SpendSmart** is a full-stack personal finance management web application built with **Python Flask**, **MySQL**, **Bootstrap 5**, **Chart.js**, and **Lucide Icons**. Designed as a clean, modern SaaS dashboard, it helps users track income, expenses, monthly budgets, savings goals, and financial analytics.
+**SpendSmart** is a full-stack personal finance management web application built with **Python Flask**, **Supabase (PostgreSQL)**, **Bootstrap 5**, **Chart.js**, and **Lucide Icons**. Designed as a clean, modern SaaS dashboard, it helps users track income, expenses, monthly budgets, savings goals, and financial analytics.
 
 ---
 
@@ -21,14 +21,14 @@
 ```
 spendsmart/
 ├── app.py                  # Flask application factory & entry point
-├── config.py               # Environment & MySQL configuration
+├── config.py               # Environment & PostgreSQL/Supabase configuration
 ├── requirements.txt        # Python package dependencies
 ├── .env.example            # Environment variable template
 ├── README.md               # Project documentation & setup guide
 ├── database/
 │   ├── __init__.py
-│   ├── db.py               # MySQL connection helper & auto schema initializer
-│   └── schema.sql          # Standalone MySQL DDL script
+│   ├── db.py               # PostgreSQL connection helper & auto schema initializer
+│   └── schema.sql          # Standalone PostgreSQL/Supabase DDL script
 ├── routes/
 │   ├── __init__.py
 │   ├── auth.py             # Landing, Register, Login, Forgot/Reset Password, Logout
@@ -49,7 +49,7 @@ spendsmart/
 │   └── images/             # Brand SVG logo & favicon
 ├── templates/              # Jinja2 HTML templates
 └── tests/
-    └── test_app.py         # Automated MySQL end-to-end test suite
+    └── test_app.py         # Automated PostgreSQL end-to-end test suite
 ```
 
 ---
@@ -59,7 +59,7 @@ spendsmart/
 ### 1. Prerequisites
 
 - **Python 3.10+**
-- **MySQL Server 5.7+ / 8.0+** (or **XAMPP / WAMP** with MySQL running on port `3306`)
+- **Supabase project (PostgreSQL 15+)** or any PostgreSQL database
 
 ### 2. Create & Activate a Virtual Environment
 
@@ -75,21 +75,17 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 4. Configure MySQL & Environment Variables
+### 4. Configure Supabase & Environment Variables
 
-1. Start your MySQL server (e.g., start **MySQL** from the XAMPP Control Panel).
-2. Copy `.env.example` to `.env` and update credentials if your MySQL user/password differs from `root` with an empty password:
+1. In your Supabase project dashboard, open **Connect → Transaction pooler** (port `6543`, recommended for Vercel serverless).
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` and `SECRET_KEY`:
 
 ```env
 SECRET_KEY=your-secure-random-key
-MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
-MYSQL_USER=root
-MYSQL_PASSWORD=
-MYSQL_DATABASE=spendsmart_db
+DATABASE_URL=postgresql://postgres.<project-ref>:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require
 ```
 
-3. *(Optional)* You can manually import `database/schema.sql` via MySQL CLI or phpMyAdmin — or simply start the Flask app, which automatically creates `spendsmart_db`, all 5 tables (`users`, `categories`, `transactions`, `budgets`, `savings_goals`), and default categories on startup.
+3. *(Optional)* You can manually run `database/schema.sql` in the Supabase SQL Editor — or simply start the Flask app, which automatically creates all 5 tables (`users`, `categories`, `transactions`, `budgets`, `savings_goals`) and default categories if they do not exist.
 
 ### 5. Run the Application
 
@@ -109,7 +105,7 @@ python utils/seed.py
 
 ### 7. Run Automated Tests
 
-Ensure MySQL is running, then run:
+Set `TEST_DATABASE_URL` to a dedicated test PostgreSQL database, then run:
 
 ```powershell
 python tests/test_app.py

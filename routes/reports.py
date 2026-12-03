@@ -53,7 +53,7 @@ def index():
         cursor.execute(
             """
             SELECT
-                DATE_FORMAT(transaction_date, '%%Y-%%m') AS ym,
+                TO_CHAR(transaction_date, 'YYYY-MM') AS ym,
                 COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
             FROM transactions

@@ -60,7 +60,7 @@ def _build_dashboard_payload(user_id, selected_month):
         cursor.execute(
             """
             SELECT
-                DATE_FORMAT(transaction_date, '%%Y-%%m') AS ym,
+                TO_CHAR(transaction_date, 'YYYY-MM') AS ym,
                 COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
             FROM transactions
@@ -88,7 +88,7 @@ def _build_dashboard_payload(user_id, selected_month):
         days_in_month = calendar.monthrange(year, month)[1]
         cursor.execute(
             """
-            SELECT DAY(transaction_date) AS day_num,
+            SELECT EXTRACT(DAY FROM transaction_date)::int AS day_num,
                    COALESCE(SUM(amount), 0) AS spent
             FROM transactions
             WHERE user_id = %s

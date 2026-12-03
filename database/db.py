@@ -1,5 +1,5 @@
-import pymysql
-from pymysql.cursors import DictCursor
+import psycopg
+from psycopg.rows import dict_row
 from flask import current_app, g
 
 
@@ -24,168 +24,205 @@ DEFAULT_CATEGORIES = [
 ]
 
 
-def _connect_params(include_db=True):
-    """Build PyMySQL connection kwargs from Flask app config."""
-    params = {
-        "host": current_app.config["MYSQL_HOST"],
-        "port": current_app.config["MYSQL_PORT"],
-        "user": current_app.config["MYSQL_USER"],
-        "password": current_app.config["MYSQL_PASSWORD"],
-        "charset": "utf8mb4",
-        "cursorclass": DictCursor,
+def _connect():
+    """Open a PostgreSQL (Supabase) connection configured for pooled serverless use."""
+    db_url = current_app.config.get("DATABASE_URL")
+    # prepare_threshold=None is required for Supavisor transaction pooling (port 6543).
+    common_kwargs = {
+        "row_factory": dict_row,
+        "prepare_threshold": None,
+        "connect_timeout": 10,
         "autocommit": False,
     }
-    if include_db:
-        params["database"] = current_app.config["MYSQL_DATABASE"]
-    return params
+    if db_url:
+        if "sslmode=" not in db_url and "127.0.0.1" not in db_url and "localhost" not in db_url:
+            common_kwargs["sslmode"] = "require"
+        return psycopg.connect(db_url, **common_kwargs)
+
+    host = current_app.config.get("PGHOST")
+    if not host:
+        raise RuntimeError(
+            "DATABASE_URL is not configured. Set DATABASE_URL to your Supabase PostgreSQL URI."
+        )
+
+    return psycopg.connect(
+        host=host,
+        port=current_app.config["PGPORT"],
+        user=current_app.config["PGUSER"],
+        password=current_app.config["PGPASSWORD"],
+        dbname=current_app.config["PGDATABASE"],
+        sslmode=current_app.config.get("PGSSLMODE", "require"),
+        **common_kwargs,
+    )
 
 
 def get_db():
-    """Get a request-scoped MySQL connection."""
+    """Get a request-scoped PostgreSQL connection."""
     if "db" not in g:
-        g.db = pymysql.connect(**_connect_params(include_db=True))
+        g.db = _connect()
     return g.db
 
 
 def close_db(e=None):
-    """Close the request-scoped MySQL connection if opened."""
+    """Close the request-scoped PostgreSQL connection if opened."""
     db = g.pop("db", None)
-    if db is not None:
+    if db is not None and not db.closed:
         db.close()
 
 
-def init_db():
-    """Create database, tables, and default categories if they do not exist."""
-    db_name = current_app.config["MYSQL_DATABASE"]
-    conn = pymysql.connect(**_connect_params(include_db=False))
+def init_db(force=False):
+    """Create tables, indexes, RLS, and default categories if they do not exist."""
+    conn = _connect()
     try:
         with conn.cursor() as cursor:
-            cursor.execute(
-                f"CREATE DATABASE IF NOT EXISTS `{db_name}` "
-                "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-            cursor.execute(f"USE `{db_name}`")
+            if not force:
+                cursor.execute("SELECT to_regclass('public.users') AS tbl")
+                row = cursor.fetchone()
+                if row and row["tbl"]:
+                    return
 
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    full_name VARCHAR(120) NOT NULL,
-                    email VARCHAR(191) NOT NULL UNIQUE,
-                    password_hash VARCHAR(255) NOT NULL,
-                    currency VARCHAR(10) NOT NULL DEFAULT 'INR',
-                    theme_preference ENUM('light', 'dark') NOT NULL DEFAULT 'light',
-                    reset_token VARCHAR(128) NULL,
-                    reset_token_expires DATETIME NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                """
-            )
-
-            cursor.execute(
-                """
-                CREATE TABLE IF NOT EXISTS categories (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    user_id INT NULL,
-                    name VARCHAR(80) NOT NULL,
-                    type ENUM('income', 'expense') NOT NULL,
-                    icon VARCHAR(50) NOT NULL DEFAULT 'tag',
-                    color VARCHAR(20) NOT NULL DEFAULT '#10B981',
-                    is_default TINYINT(1) NOT NULL DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    CONSTRAINT fk_categories_user
-                        FOREIGN KEY (user_id) REFERENCES users(id)
-                        ON DELETE CASCADE,
-                    INDEX idx_categories_user_type (user_id, type)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                CREATE OR REPLACE FUNCTION public.set_updated_at()
+                RETURNS TRIGGER
+                LANGUAGE plpgsql
+                SECURITY INVOKER
+                SET search_path = ''
+                AS $$
+                BEGIN
+                    NEW.updated_at = now();
+                    RETURN NEW;
+                END;
+                $$;
                 """
             )
 
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS transactions (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    user_id INT NOT NULL,
-                    category_id INT NOT NULL,
-                    title VARCHAR(150) NOT NULL,
-                    amount DECIMAL(12, 2) NOT NULL,
-                    type ENUM('income', 'expense') NOT NULL,
+                CREATE TABLE IF NOT EXISTS public.users (
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    full_name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'INR',
+                    theme_preference TEXT NOT NULL DEFAULT 'light'
+                        CHECK (theme_preference IN ('light', 'dark')),
+                    reset_token TEXT NULL,
+                    reset_token_expires TIMESTAMPTZ NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_users_reset_token
+                    ON public.users (reset_token) WHERE reset_token IS NOT NULL;
+                """
+            )
+
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS public.categories (
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    user_id BIGINT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
+                    icon TEXT NOT NULL DEFAULT 'tag',
+                    color TEXT NOT NULL DEFAULT '#10B981',
+                    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_categories_user_type
+                    ON public.categories (user_id, type);
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_default_categories_name_type
+                    ON public.categories (name, type) WHERE user_id IS NULL;
+                """
+            )
+
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS public.transactions (
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    category_id BIGINT NOT NULL REFERENCES public.categories(id) ON DELETE RESTRICT,
+                    title TEXT NOT NULL,
+                    amount NUMERIC(12, 2) NOT NULL,
+                    type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
                     transaction_date DATE NOT NULL,
-                    payment_method VARCHAR(50) NOT NULL DEFAULT 'UPI',
+                    payment_method TEXT NOT NULL DEFAULT 'UPI',
                     description TEXT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    CONSTRAINT fk_transactions_user
-                        FOREIGN KEY (user_id) REFERENCES users(id)
-                        ON DELETE CASCADE,
-                    CONSTRAINT fk_transactions_category
-                        FOREIGN KEY (category_id) REFERENCES categories(id)
-                        ON DELETE RESTRICT,
-                    INDEX idx_transactions_user_date (user_id, transaction_date),
-                    INDEX idx_transactions_user_type (user_id, type)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_transactions_user_date
+                    ON public.transactions (user_id, transaction_date);
+                CREATE INDEX IF NOT EXISTS idx_transactions_user_type
+                    ON public.transactions (user_id, type);
+                CREATE INDEX IF NOT EXISTS idx_transactions_category_id
+                    ON public.transactions (category_id);
                 """
             )
 
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS budgets (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    user_id INT NOT NULL,
-                    category_id INT NULL,
-                    is_overall TINYINT(1) NOT NULL DEFAULT 0,
+                CREATE TABLE IF NOT EXISTS public.budgets (
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    category_id BIGINT NULL REFERENCES public.categories(id) ON DELETE CASCADE,
+                    is_overall BOOLEAN NOT NULL DEFAULT FALSE,
                     month_year CHAR(7) NOT NULL,
-                    amount DECIMAL(12, 2) NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    CONSTRAINT fk_budgets_user
-                        FOREIGN KEY (user_id) REFERENCES users(id)
-                        ON DELETE CASCADE,
-                    CONSTRAINT fk_budgets_category
-                        FOREIGN KEY (category_id) REFERENCES categories(id)
-                        ON DELETE CASCADE,
-                    INDEX idx_budgets_user_month (user_id, month_year)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    amount NUMERIC(12, 2) NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_budgets_user_month
+                    ON public.budgets (user_id, month_year);
+                CREATE INDEX IF NOT EXISTS idx_budgets_category_id
+                    ON public.budgets (category_id);
                 """
             )
 
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS savings_goals (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    user_id INT NOT NULL,
-                    goal_name VARCHAR(150) NOT NULL,
-                    target_amount DECIMAL(12, 2) NOT NULL,
-                    current_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                CREATE TABLE IF NOT EXISTS public.savings_goals (
+                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    goal_name TEXT NOT NULL,
+                    target_amount NUMERIC(12, 2) NOT NULL,
+                    current_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
                     target_date DATE NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    CONSTRAINT fk_goals_user
-                        FOREIGN KEY (user_id) REFERENCES users(id)
-                        ON DELETE CASCADE,
-                    INDEX idx_goals_user (user_id, target_date)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_goals_user
+                    ON public.savings_goals (user_id, target_date);
                 """
             )
 
-            # Seed default categories if missing
+            for tbl in ("users", "transactions", "budgets", "savings_goals"):
+                cursor.execute(
+                    f"""
+                    DROP TRIGGER IF EXISTS trg_{tbl}_updated_at ON public.{tbl};
+                    CREATE TRIGGER trg_{tbl}_updated_at
+                        BEFORE UPDATE ON public.{tbl}
+                        FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+                    """
+                )
+
+            for tbl in ("users", "categories", "transactions", "budgets", "savings_goals"):
+                cursor.execute(
+                    f"""
+                    ALTER TABLE public.{tbl} ENABLE ROW LEVEL SECURITY;
+                    REVOKE ALL ON TABLE public.{tbl} FROM anon, authenticated;
+                    """
+                )
+
             for name, cat_type, icon, color in DEFAULT_CATEGORIES:
                 cursor.execute(
                     """
-                    SELECT id FROM categories
-                    WHERE user_id IS NULL AND name = %s AND type = %s
+                    INSERT INTO public.categories (user_id, name, type, icon, color, is_default)
+                    VALUES (NULL, %s, %s, %s, %s, TRUE)
+                    ON CONFLICT (name, type) WHERE user_id IS NULL DO NOTHING
                     """,
-                    (name, cat_type),
+                    (name, cat_type, icon, color),
                 )
-                if not cursor.fetchone():
-                    cursor.execute(
-                        """
-                        INSERT INTO categories (user_id, name, type, icon, color, is_default)
-                        VALUES (NULL, %s, %s, %s, %s, 1)
-                        """,
-                        (name, cat_type, icon, color),
-                    )
         conn.commit()
     finally:
         conn.close()

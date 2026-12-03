@@ -3,7 +3,7 @@ import sys
 import unittest
 from datetime import date
 
-import pymysql
+import psycopg
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
@@ -12,7 +12,7 @@ if PROJECT_ROOT not in sys.path:
 from app import create_app
 
 
-TEST_DB_NAME = "spendsmart_test_db"
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 
 
 class SpendSmartEndToEndTests(unittest.TestCase):
@@ -20,35 +20,42 @@ class SpendSmartEndToEndTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if not TEST_DATABASE_URL:
+            raise unittest.SkipTest(
+                "Set TEST_DATABASE_URL to a dedicated test PostgreSQL database to run end-to-end tests."
+            )
         cls.app = create_app(
             {
                 "TESTING": True,
                 "SECRET_KEY": "test-secret-key",
-                "MYSQL_DATABASE": TEST_DB_NAME,
+                "DATABASE_URL": TEST_DATABASE_URL,
             }
         )
 
     def setUp(self):
-        # Reset test database before each test method for clean isolation
-        conn = pymysql.connect(
-            host=self.app.config["MYSQL_HOST"],
-            port=self.app.config["MYSQL_PORT"],
-            user=self.app.config["MYSQL_USER"],
-            password=self.app.config["MYSQL_PASSWORD"],
-            charset="utf8mb4",
-        )
-        try:
-            with conn.cursor() as cursor:
-                cursor.execute(f"DROP DATABASE IF EXISTS `{TEST_DB_NAME}`")
-            conn.commit()
-        finally:
-            conn.close()
-
-        # Re-create tables and default categories
+        # Reset test database tables before each test method for clean isolation
         from database.db import init_db
 
         with self.app.app_context():
-            init_db()
+            init_db(force=True)
+
+        with psycopg.connect(TEST_DATABASE_URL, prepare_threshold=None) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    TRUNCATE TABLE
+                        public.transactions,
+                        public.budgets,
+                        public.savings_goals,
+                        public.categories,
+                        public.users
+                    RESTART IDENTITY CASCADE
+                    """
+                )
+            conn.commit()
+
+        with self.app.app_context():
+            init_db(force=True)
 
         self.client = self.app.test_client()
 

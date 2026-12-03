@@ -175,7 +175,7 @@ def save():
             cursor.execute(
                 """
                 SELECT id FROM budgets
-                WHERE user_id = %s AND month_year = %s AND is_overall = 1
+                WHERE user_id = %s AND month_year = %s AND is_overall = TRUE
                 """,
                 (user_id, month_year),
             )
@@ -190,7 +190,7 @@ def save():
                 cursor.execute(
                     """
                     INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount)
-                    VALUES (%s, NULL, 1, %s, %s)
+                    VALUES (%s, NULL, TRUE, %s, %s)
                     """,
                     (user_id, month_year, str(amount)),
                 )
@@ -216,7 +216,7 @@ def save():
             cursor.execute(
                 """
                 SELECT id FROM budgets
-                WHERE user_id = %s AND month_year = %s AND is_overall = 0 AND category_id = %s
+                WHERE user_id = %s AND month_year = %s AND is_overall = FALSE AND category_id = %s
                 """,
                 (user_id, month_year, int(category_id)),
             )
@@ -231,7 +231,7 @@ def save():
                 cursor.execute(
                     """
                     INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount)
-                    VALUES (%s, %s, 0, %s, %s)
+                    VALUES (%s, %s, FALSE, %s, %s)
                     """,
                     (user_id, int(category_id), month_year, str(amount)),
                 )

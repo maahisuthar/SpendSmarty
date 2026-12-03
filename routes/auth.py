@@ -57,10 +57,11 @@ def register():
                 """
                 INSERT INTO users (full_name, email, password_hash, currency, theme_preference)
                 VALUES (%s, %s, %s, 'INR', 'light')
+                RETURNING id
                 """,
                 (full_name, email, password_hash),
             )
-            user_id = cursor.lastrowid
+            user_id = cursor.fetchone()["id"]
         db.commit()
 
         session.clear()
@@ -148,7 +149,7 @@ def forgot_password():
 
             if user:
                 token = secrets.token_urlsafe(32)
-                expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=30)
+                expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
                 cursor.execute(
                     """
                     UPDATE users
@@ -190,11 +191,11 @@ def reset_password(token):
         )
         user = cursor.fetchone()
 
-    if (
-        not user
-        or not user["reset_token_expires"]
-        or user["reset_token_expires"] < datetime.now(timezone.utc).replace(tzinfo=None)
-    ):
+    expires_at = user["reset_token_expires"] if user else None
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if not user or not expires_at or expires_at < datetime.now(timezone.utc):
         flash("This password reset link is invalid or has expired.", "danger")
         return redirect(url_for("auth.forgot_password"))
 

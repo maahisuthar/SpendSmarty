@@ -27,10 +27,11 @@ def seed_demo_user():
                 """
                 INSERT INTO users (full_name, email, password_hash, currency, theme_preference)
                 VALUES (%s, %s, %s, 'INR', 'light')
+                RETURNING id
                 """,
                 ("Aarav Mehta", "demo@spendsmart.app", generate_password_hash("demo123")),
             )
-            user_id = cursor.lastrowid
+            user_id = cursor.fetchone()["id"]
 
             cursor.execute("SELECT id, name, type FROM categories WHERE user_id IS NULL")
             cats = {(r["name"], r["type"]): r["id"] for r in cursor.fetchall()}
@@ -67,15 +68,15 @@ def seed_demo_user():
 
             ym = today.strftime("%Y-%m")
             cursor.execute(
-                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, NULL, 1, %s, %s)",
+                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, NULL, TRUE, %s, %s)",
                 (user_id, ym, 35000),
             )
             cursor.execute(
-                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, %s, 0, %s, %s)",
+                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, %s, FALSE, %s, %s)",
                 (user_id, cats[("Food", "expense")], ym, 5000),
             )
             cursor.execute(
-                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, %s, 0, %s, %s)",
+                "INSERT INTO budgets (user_id, category_id, is_overall, month_year, amount) VALUES (%s, %s, FALSE, %s, %s)",
                 (user_id, cats[("Shopping", "expense")], ym, 3500),
             )
 
